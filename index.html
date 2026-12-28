@@ -7,10 +7,13 @@
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden}
   canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none}
+  video{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);
+        max-width:90vw;max-height:70vh;display:none;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<video id="v" src="1.mp4" preload="auto" playsinline></video>
 <script>
 // ====== ПОСЛАНИЕ В КОНЦЕ (можно поменять) ======
 const WIN_MESSAGE  = "Ты прошёл весь путь.";
@@ -132,6 +135,20 @@ function spikes(ax,ay,bx,by,nx,ny){
 const octagon = r => [0,1,2,3,4,5,6,7].map(i=>{const q=(i+0.5)*Math.PI/4, d=r[2]/Math.cos(Math.PI/8);
   return [r[0]+d*Math.cos(q), r[1]+d*Math.sin(q)];});
 
+const video = document.getElementById("v");
+let videoStarted = false;
+function showVideo(){
+  if (videoStarted) return;
+  videoStarted = true;
+  video.style.display = "block";
+  // со звуком; если браузер не разрешает, то без звука
+  video.play().catch(()=>{ video.muted = true; video.play().catch(()=>{}); });
+}
+// клик в любом месте включает звук
+addEventListener("pointerdown", ()=>{
+  if (videoStarted && video.muted){ video.muted = false; video.play().catch(()=>{}); }
+});
+
 function draw(){
   const d = devicePixelRatio || 1;
   g.setTransform(1,0,0,1,0,0);
@@ -144,7 +161,8 @@ function draw(){
     g.setTransform(d,0,0,d,0,0);
     g.fillStyle="#8a8a8a"; g.font=size+"px Arial, sans-serif";
     g.textAlign="center"; g.textBaseline="middle";
-    g.fillText(WIN_MESSAGE, innerWidth/2, innerHeight/2, innerWidth-32);
+    g.fillText(WIN_MESSAGE, innerWidth/2, innerHeight*0.9, innerWidth-32);
+    showVideo();
     return;
   }
 
