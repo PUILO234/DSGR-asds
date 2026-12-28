@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>.</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ====== ПОСЛАНИЕ В КОНЦЕ (можно поменять) ======
+const WIN_MESSAGE  = "Ты прошёл весь путь.";
+// =============================================
+
+const W = 1000, H = 600, R = 4;            // поле и радиус курсора
+const BLUE = "#2a7fa8", GRAY = "#26262b";
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+
+// w = ширина коридора, p = точки пути
+const levels = [
+  {w:90, p:[[80,300],[350,300],[350,150],[650,150],[650,420],[920,420]]},
+  {w:62, p:[[80,100],[80,500],[300,500],[300,120],[520,120],[520,480],[740,480],[740,100],[920,100]]},
+  {w:42, p:[[60,540],[60,60],[200,60],[200,480],[340,480],[340,60],[480,60],[480,300],[620,300],[620,60],[940,60],[940,300],[760,300],[760,540],[940,540]]},
+  {w:28, p:[[60,60],[940,60],[940,540],[60,540],[60,140],[860,140],[860,460],[140,460],[140,220],[780,220],[780,380],[220,380],[220,300],[700,300]]},
+  {w:100, p:[[80,100],[880,100],[880,300],[80,300],[80,500],[920,500]],
+   rooms:[[450,300,120]],
+   balls:[ // x, y, радиус, сдвиг по x, сдвиг по y, скорость, фаза
+     [300,100,27,0,23,2.0,0],
+     [540,100,27,0,23,2.4,2],
+     [880,200,27,23,0,2.2,1],
+     [300,500,28,0,23,2.7,0],
+     [510,500,28,0,23,3.0,2.1],
+     [720,500,28,0,23,3.3,4.2]
+   ],
+   bars:[[450,300,100,16,1.1]]}           // x, y, полудлина, толщина, скорость
+];
+
+let lvl = 0, state = "wait", px = -100, py = -100, t = 0, prev = null;
+let scale = 1, ox = 0, oy = 0;
+
+function resize(){
+  const d = devicePixelRatio || 1;
+  cv.width = innerWidth * d; cv.height = innerHeight * d;
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  ox = (innerWidth - W * scale) / 2; oy = (innerHeight - H * scale) / 2;
+}
+addEventListener("resize", resize); resize();
+
+function segDist(x,y,a,b){
+  const dx=b[0]-a[0], dy=b[1]-a[1];
+  const k=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));
+  return Math.hypot(x-a[0]-k*dx, y-a[1]-k*dy);
+}
+const ballPos = b => [b[0]+b[3]*Math.sin(t*b[5]+b[6]), b[1]+b[4]*Math.sin(t*b[5]+b[6])];
+function barEnds(b){
+  const c=Math.cos(t*b[4])*b[2], s=Math.sin(t*b[4])*b[2];
+  return [[b[0]-c,b[1]-s],[b[0]+c,b[1]+s]];
+}
+
+function rects(L){
+  const h=L.w/2;
+  return L.p.slice(1).map((b,i)=>{const a=L.p[i];
+    return [Math.min(a[0],b[0])-h, Math.min(a[1],b[1])-h, Math.max(a[0],b[0])+h, Math.max(a[1],b[1])+h];});
+}
+function hit(x,y){
+  const L = levels[lvl];
+  let inside = rects(L).some(r=> x>=r[0]+R && x<=r[2]-R && y>=r[1]+R && y<=r[3]-R);
+  if (!inside && L.rooms) inside = L.rooms.some(r=>[0,1,2,3,4,5,6,7].every(i=>
+    (x-r[0])*Math.cos(i*Math.PI/4)+(y-r[1])*Math.sin(i*Math.PI/4) <= r[2]-R));
+  if (!inside) return true;
+  if ((L.balls||[]).some(b=>{const p=ballPos(b); return Math.hypot(x-p[0],y-p[1]) <= b[2]*0.85+R;})) return true;
+  return (L.bars||[]).some(b=>{const e=barEnds(b); return segDist(x,y,e[0],e[1]) <= b[3]/2+R;});
+}
+
+function step(x,y){
+  const L = levels[lvl], s = L.p[0], f = L.p[L.p.length-1];
+  if (state === "wait"){
+    if (Math.hypot(x-s[0],y-s[1]) < L.w*0.35) state = "play";
+  } else if (state === "play"){
+    if (hit(x,y)) state = "lose";
+    else if (Math.hypot(x-f[0],y-f[1]) < L.w*0.35){
+      if (lvl === levels.length-1) state = "win";
+      else { lvl++; state = "wait"; }
+    }
+  }
+}
+
+function move(e){
+  const x=(e.clientX-ox)/scale, y=(e.clientY-oy)/scale;
+  // проверяем весь путь мыши, чтобы нельзя было перескочить стену рывком
+  const from = prev || [x,y];
+  const n = Math.max(1, Math.ceil(Math.hypot(x-from[0],y-from[1])/2));
+  const startLevel = lvl;
+  for (let i=1;i<=n;i++){
+    step(from[0]+(x-from[0])*i/n, from[1]+(y-from[1])*i/n);
+    if (lvl !== startLevel || state === "lose" || state === "win") break;
+  }
+  px=x; py=y; prev=[x,y];
+}
+function leave(){ if (state === "play") state = "lose"; prev = null; }
+
+addEventListener("pointermove", move);
+addEventListener("pointerdown", e=>{ if (e.pointerType !== "mouse"){ prev=null; move(e); } });
+addEventListener("pointerup",   e=>{ if (e.pointerType !== "mouse") leave(); });
+addEventListener("pointercancel", leave);
+document.documentElement.addEventListener("mouseleave", leave);
+addEventListener("blur", leave);
+addEventListener("contextmenu", e=>e.preventDefault());
+
+function poly(pts,color){
+  g.beginPath(); pts.forEach((p,i)=> i ? g.lineTo(p[0],p[1]) : g.moveTo(p[0],p[1]));
+  g.closePath(); g.fillStyle=color; g.fill();
+}
+// многоугольник-звезда: ромб, шип, пила
+function star(x,y,n,r1,r2,a,color){
+  const pts=[];
+  for(let i=0;i<n*2;i++){const r=i%2?r2:r1, q=a+i*Math.PI/n; pts.push([x+r*Math.cos(q),y+r*Math.sin(q)]);}
+  poly(pts,color);
+}
+// шипы наружу вдоль стороны от a до b, (nx,ny) - наружу
+function spikes(ax,ay,bx,by,nx,ny){
+  const len=Math.hypot(bx-ax,by-ay), n=Math.max(1,Math.round(len/11)), ux=(bx-ax)/n, uy=(by-ay)/n;
+  for(let i=0;i<n;i++){
+    const x=ax+ux*i, y=ay+uy*i, k=6+((i*7)%5)*1.6;
+    poly([[x,y],[x+ux/2+nx*k,y+uy/2+ny*k],[x+ux,y+uy]],BLUE);
+  }
+}
+const octagon = r => [0,1,2,3,4,5,6,7].map(i=>{const q=(i+0.5)*Math.PI/4, d=r[2]/Math.cos(Math.PI/8);
+  return [r[0]+d*Math.cos(q), r[1]+d*Math.sin(q)];});
+
+function draw(){
+  const d = devicePixelRatio || 1;
+  g.setTransform(1,0,0,1,0,0);
+  g.fillStyle="#000"; g.fillRect(0,0,cv.width,cv.height);
+  cv.style.cursor = state === "wait" ? "default" : "none";
+
+  if (state === "lose") return;               // после проигрыша только темнота
+  if (state === "win"){
+    const size = Math.max(16, Math.min(32, innerWidth/24));
+    g.setTransform(d,0,0,d,0,0);
+    g.fillStyle="#8a8a8a"; g.font=size+"px Arial, sans-serif";
+    g.textAlign="center"; g.textBaseline="middle";
+    g.fillText(WIN_MESSAGE, innerWidth/2, innerHeight/2, innerWidth-32);
+    return;
+  }
+
+  g.setTransform(d*scale,0,0,d*scale,d*ox,d*oy);
+  const L = levels[lvl], rooms = L.rooms||[], rs = rects(L);
+  rs.forEach(([x1,y1,x2,y2])=>{
+    spikes(x1,y1,x2,y1,0,-1); spikes(x1,y2,x2,y2,0,1);
+    spikes(x1,y1,x1,y2,-1,0); spikes(x2,y1,x2,y2,1,0);
+  });
+  rs.forEach(([x1,y1,x2,y2])=>{g.fillStyle=BLUE; g.fillRect(x1-2,y1-2,x2-x1+4,y2-y1+4);});
+  rooms.forEach(r=>poly(octagon([r[0],r[1],r[2]+2]),BLUE));
+  rs.forEach(([x1,y1,x2,y2])=>{g.fillStyle=GRAY; g.fillRect(x1,y1,x2-x1,y2-y1);});
+  rooms.forEach(r=>poly(octagon(r),GRAY));
+
+  (L.balls||[]).forEach((b,i)=>{const p=ballPos(b);
+    star(p[0],p[1],9,b[2],b[2]*0.62,t*(i%2?-3:3),BLUE);
+    star(p[0],p[1],9,b[2]-5,b[2]*0.45,t*(i%2?-3:3),"#000");});
+  (L.bars||[]).forEach(b=>{
+    const h=b[3]/2+1, len=b[2]+h;
+    g.save(); g.translate(b[0],b[1]); g.rotate(t*b[4]);
+    poly([[-len,0],[-len+22,-h],[len-22,-h],[len,0],[len-22,h],[-len+22,h]],BLUE);
+    poly([[-len+8,0],[-len+24,-h+3],[len-24,-h+3],[len-8,0],[len-24,h-3],[-len+24,h-3]],"#000");
+    g.restore();
+  });
+
+  // темнота вокруг курсора, дрожащий свет
+  if (state === "play"){
+    const rad = 330 + 12*Math.sin(t*9) + 8*Math.sin(t*23);
+    const v = g.createRadialGradient(px,py,40,px,py,rad);
+    v.addColorStop(0,"rgba(0,0,0,0)"); v.addColorStop(1,"rgba(0,0,0,0.82)");
+    g.fillStyle=v; g.fillRect(-ox/scale,-oy/scale,innerWidth/scale,innerHeight/scale);
+  }
+
+  const s=L.p[0], f=L.p[L.p.length-1];
+  star(s[0],s[1],4,L.w*0.42,L.w*0.14,0,BLUE);                               // старт
+  star(f[0],f[1],4,L.w*0.42*(0.85+0.15*Math.sin(t*4)),L.w*0.14,0,"#b8b8b8"); // финиш
+
+  if (state === "play") circle(px,py,R,"#fff");
+}
+function circle(x,y,r,color){ g.beginPath(); g.arc(x,y,r,0,7); g.fillStyle=color; g.fill(); }
+
+let last = performance.now();
+function loop(now){
+  t += Math.min(0.05,(now-last)/1000); last = now;
+  if (state === "play" && hit(px,py)) state = "lose";   // препятствие наехало на курсор
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
